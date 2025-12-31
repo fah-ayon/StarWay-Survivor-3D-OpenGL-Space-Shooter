@@ -4,11 +4,11 @@ from OpenGL.GLU import *
 import math
 import random
 
-# ==========================================
-# Global Game State
-# ==========================================
+
+# Global Variable
+
 width, height = 800, 600
-game_state = "playing" 
+game_state = "start" 
 level = 1
 max_levels = 5
 score = 0
@@ -17,6 +17,7 @@ max_hp = 100.0
 fuel = 100.0
 speed = 2.0
 time_tick = 0.0
+transition_timer = 0 
 
 # "Game Feel"
 shake_amount = 0.0  
@@ -35,6 +36,13 @@ ship_speed_z = 3.0
 
 # Boss State
 boss = {"active": False, "x": 0, "y": 0, "z": -2000, "hp": 100, "max_hp": 100, "type": 1}
+boss_names = [
+    "The Nebula Spinner", 
+    "Magma Cube Cluster", 
+    "Toxic Spiker", 
+    "Void Twins", 
+    "Golden Divinity"
+]
 
 # Lists
 stars = []        
@@ -42,6 +50,7 @@ asteroids = []
 monsters = []     
 powerups = []
 bullets = []      
+enemy_bullets = [] 
 particles = []    
 tunnel_rings = [] 
 
@@ -51,9 +60,9 @@ key_state = {
     "w": False, "s": False 
 }
 
-# ==========================================
+
 # Helper Functions
-# ==========================================
+
 def draw_sphere(radius, r=1, g=1, b=1):
     glColor3f(r, g, b)
     q = gluNewQuadric()
@@ -66,7 +75,6 @@ def draw_box(size_x, size_y, size_z):
     glPopMatrix()
 
 def get_level_theme(lvl):
-    # Returns (R, G, B) for tunnel color based on level
     if lvl == 1: return (0.3, 0.0, 0.6) # Purple (Nebula)
     if lvl == 2: return (0.6, 0.1, 0.0) # Red (Magma)
     if lvl == 3: return (0.0, 0.5, 0.1) # Green (Toxic)
@@ -74,24 +82,25 @@ def get_level_theme(lvl):
     if lvl == 5: return (0.8, 0.6, 0.0) # Gold (Divine)
     return (0.5, 0.5, 0.5)
 
-# ==========================================
+
 # Initialization
-# ==========================================
+
 def init_data():
-    global stars, asteroids, monsters, bullets, particles, tunnel_rings, powerups
+    global stars, asteroids, monsters, bullets, particles, tunnel_rings, powerups, enemy_bullets
     global score, player_hp, fuel, game_state, speed, time_tick, level, boss, shake_amount
-    global ship_x, ship_y, ship_z
+    global ship_x, ship_y, ship_z, ship_tilt, key_state
     
     score = 0
     player_hp = 100.0
     fuel = 100.0
-    game_state = "playing"
+    game_state = "start"
     time_tick = 0.0
     level = 1
     shake_amount = 0.0
     speed = 2.0
     
     ship_x, ship_y, ship_z = 0, 0, -50
+    ship_tilt = 0
     
     boss["active"] = False
     
@@ -99,9 +108,13 @@ def init_data():
     asteroids.clear()
     monsters.clear()
     bullets.clear()
+    enemy_bullets.clear()
     particles.clear()
     tunnel_rings.clear()
     powerups.clear()
+    
+    # Reset Input
+    for k in key_state: key_state[k] = False
     
     for i in range(60):
         stars.append([random.randint(-600, 600), random.randint(-400, 400), random.randint(-1000, 0)])
@@ -109,15 +122,14 @@ def init_data():
     for i in range(15):
         tunnel_rings.append(-i * 150)
         
-    for i in range(3):
-        powerups.append(respawn_obj("fuel", -1500 - (i * 800)))
+    for i in range(5):
+        powerups.append(respawn_obj("fuel", -1500 - (i * 600)))
 
     spawn_enemies()
 
 def spawn_enemies():
     if boss["active"]: return
 
-    # Spawn count increases with level
     target_asteroids = 4 + level
     target_monsters = 2 + level
 
@@ -128,8 +140,8 @@ def spawn_enemies():
         monsters.append(respawn_obj("monster", -1200 - (len(monsters) * 400)))
 
 def respawn_obj(type, z_start=None):
-    x = random.randint(-250, 250)
-    y = random.randint(-150, 150)
+    x = random.randint(-160, 160) 
+    y = random.randint(-120, 120)
     z = -2500 if z_start is None else z_start
     
     if type == "asteroid":
@@ -146,9 +158,9 @@ def spawn_explosion(x, y, z, color, count=10):
         vz = random.uniform(-2, 10)
         particles.append([x, y, z, vx, vy, vz, 1.0, color[0], color[1], color[2]])
 
-# ==========================================
+
 # Drawing
-# ==========================================
+
 def draw_hud():
     # HP Bar
     hp_pct = max(0, player_hp / max_hp)
@@ -181,28 +193,57 @@ def draw_text_overlay():
     
     glColor3f(1, 1, 1)
     
+    # Top HUD
     glRasterPos2f(10, height - 30)
     for ch in f"Score: {int(score)} | Level: {level}/5":
         glutBitmapCharacter(GLUT_BITMAP_9_BY_15, ord(ch))
         
     glRasterPos2f(10, height - 50)
-    for ch in f"HP: {int(player_hp)} | Fuel: {int(fuel)}% | Pos Z: {int(ship_z)}":
+    for ch in f"HP: {max(0, int(player_hp))} | Fuel: {max(0, int(fuel))}%":
         glutBitmapCharacter(GLUT_BITMAP_9_BY_15, ord(ch))
         
     if shield_active:
         glColor3f(0, 1, 1)
         glRasterPos2f(10, height - 70)
-        for ch in "SHIELD ACTIVE": glutBitmapCharacter(GLUT_BITMAP_9_BY_15, ord(ch))
+        for ch in "SHIELD ACTIVE (High Consumption)": glutBitmapCharacter(GLUT_BITMAP_9_BY_15, ord(ch))
     
-    if game_state == "game_over":
-        s = "GAME OVER - Press 'r' to Restart"
-        glRasterPos2f(width/2 - 100, height/2)
-        for ch in s: glutBitmapCharacter(GLUT_BITMAP_HELVETICA_18, ord(ch))
-    elif game_state == "victory":
-        s = "MISSION COMPLETE! UNIVERSE SAVED!"
-        glRasterPos2f(width/2 - 140, height/2)
+# Text Logic
+    if game_state == "start":
+        glColor3f(1, 1, 0)
+        s1 = f"LEVEL {level}: {boss_names[level-1]}"
+        s2 = "Press SPACE to Start"
+        
+        offset1 = (len(s1) * 14) / 2
+        glRasterPos2f(width/2 - offset1, height/2 + 20)
+        for ch in s1: glutBitmapCharacter(GLUT_BITMAP_TIMES_ROMAN_24, ord(ch))
+        
+        offset2 = (len(s2) * 10) / 2
+        glRasterPos2f(width/2 - offset2, height/2 - 20)
+        for ch in s2: glutBitmapCharacter(GLUT_BITMAP_HELVETICA_18, ord(ch))
+        
+    elif game_state == "game_over":
+        s = "GAME OVER - Press 'R' to Restart"
+        glRasterPos2f(width/2 - 160, height/2)
         for ch in s: glutBitmapCharacter(GLUT_BITMAP_HELVETICA_18, ord(ch))
         
+    elif game_state == "victory":
+        s = "MISSION COMPLETE! UNIVERSE SAVED!"
+        glRasterPos2f(width/2 - 165, height/2)
+        for ch in s: glutBitmapCharacter(GLUT_BITMAP_HELVETICA_18, ord(ch))
+        
+    elif game_state == "level_transition":
+        glColor3f(1, 1, 0)
+        s1 = f"VICTORY! NEXT LEVEL: {level}"
+        s2 = f"Approaching: {boss_names[level-1]}"
+        
+        offset1 = (len(s1) * 14) / 2
+        glRasterPos2f(width/2 - offset1, height/2 + 20)
+        for ch in s1: glutBitmapCharacter(GLUT_BITMAP_TIMES_ROMAN_24, ord(ch))
+        
+        offset2 = (len(s2) * 10) / 2
+        glRasterPos2f(width/2 - offset2, height/2 - 20)
+        for ch in s2: glutBitmapCharacter(GLUT_BITMAP_HELVETICA_18, ord(ch))
+
     glPopMatrix()
     glMatrixMode(GL_PROJECTION)
     glPopMatrix()
@@ -213,8 +254,7 @@ def draw_boss_model():
     glTranslatef(boss["x"], boss["y"], boss["z"])
     glRotatef(time_tick * 50, 0, 0, 1)
     
-    # Unique Boss per Level
-    if level == 1: # Sphere + Ring
+    if level == 1: 
         draw_sphere(60, 0.2, 0.5, 1.0)
         glColor3f(0, 1, 1)
         for i in range(0, 360, 45):
@@ -224,7 +264,7 @@ def draw_boss_model():
             draw_box(40, 10, 10)
             glPopMatrix()
             
-    elif level == 2: # Red Cube Cluster
+    elif level == 2: 
         glColor3f(1.0, 0.2, 0.0)
         glutSolidCube(60)
         glColor3f(0.5, 0, 0)
@@ -234,7 +274,7 @@ def draw_boss_model():
             glutSolidCube(30)
             glPopMatrix()
             
-    elif level == 3: # Green Spikes
+    elif level == 3: 
         draw_sphere(50, 0.0, 1.0, 0.0)
         glColor3f(0.6, 0.0, 0.8)
         for i in range(0, 360, 60):
@@ -245,12 +285,12 @@ def draw_boss_model():
             glutSolidCube(20)
             glPopMatrix()
             
-    elif level == 4: # Blue Twin Cylinders
+    elif level == 4: 
         glColor3f(0.1, 0.1, 0.9)
+        q = gluNewQuadric()
         glPushMatrix()
         glTranslatef(0, 30, 0)
         glRotatef(90, 1, 0, 0)
-        q = gluNewQuadric()
         gluCylinder(q, 20, 20, 100, 10, 10)
         glPopMatrix()
         glPushMatrix()
@@ -259,7 +299,7 @@ def draw_boss_model():
         gluCylinder(q, 20, 20, 100, 10, 10)
         glPopMatrix()
 
-    elif level == 5: # Golden God Mode
+    elif level == 5: 
         draw_sphere(70, 1.0, 0.8, 0.0)
         glColor3f(1, 1, 1)
         for i in range(0, 360, 30):
@@ -301,17 +341,18 @@ def draw_ship():
         glutSolidCube(10)
         glPopMatrix()
         
+    # Guns pointed forward
     glColor3f(1, 0, 0)
     for s in [-1, 1]:
         glPushMatrix()
         glTranslatef(s * 15, 0, -5)
+        glRotatef(180, 0, 1, 0) 
         q = gluNewQuadric()
         gluCylinder(q, 1.5, 1.5, 15, 5, 5)
         glPopMatrix()
     glPopMatrix()
 
 def draw_scene():
-    # Dynamic Theme based on Level
     theme = get_level_theme(level)
     
     glPointSize(2)
@@ -344,7 +385,6 @@ def draw_scene():
             glTranslatef(m[0], m[1], m[2])
             draw_sphere(20, 0.2, 1.0, 0.2)
             glPopMatrix()
-            
     else:
         draw_boss_model()
         
@@ -364,6 +404,13 @@ def draw_scene():
         glutSolidCube(2)
         glPopMatrix()
 
+    glColor3f(1, 0, 0)
+    for eb in enemy_bullets:
+        glPushMatrix()
+        glTranslatef(eb[0], eb[1], eb[2])
+        glutSolidCube(10)
+        glPopMatrix()
+
     glPointSize(4)
     glBegin(GL_POINTS)
     for p in particles:
@@ -373,45 +420,52 @@ def draw_scene():
     
     draw_hud()
 
-# ==========================================
+
 # Logic
-# ==========================================
+
 def game_logic():
     global score, player_hp, fuel, game_state, speed, time_tick, level, boss
     global asteroids, monsters, shake_amount, shield_active
-    global ship_x, ship_y, ship_z 
+    global ship_x, ship_y, ship_z, enemy_bullets, transition_timer
     
-    if game_state == "game_over" or game_state == "victory": return
+    if game_state == "game_over" or game_state == "victory" or game_state == "start": return
     
+    if game_state == "level_transition":
+        transition_timer += 1
+        if transition_timer > 150: 
+            game_state = "playing"
+            time_tick = 0 
+        return 
+
     time_tick += 0.02
-    
-    # Difficulty Scaling
     current_speed = speed + (level * 0.5)
     
     if shake_amount > 0: shake_amount *= 0.9
     
+    if game_state == "playing":
+        fuel -= 0.02 
+        
     if shield_active:
-        fuel -= 0.5
+        fuel -= 0.2 
         if fuel <= 0: shield_active = False
 
     if fuel <= 0 and not shield_active:
         game_state = "game_over"
 
-    # Boss Spawn Condition (Score threshold increases per level)
-    # Lvl 1: 300, Lvl 2: 800, Lvl 3: 1500...
-    threshold = level * 300 + ((level-1)*200)
+    threshold = level * 1500
     
     if score >= threshold and not boss["active"]:
         boss["active"] = True
-        boss["hp"] = 200 * level # Harder bosses
+        boss["hp"] = 200 * level 
         boss["max_hp"] = boss["hp"]
         boss["z"] = -2500 
         boss["type"] = level
         asteroids.clear()
         monsters.clear()
+        enemy_bullets.clear()
         shake_amount = 20.0 
 
-    # --- MOVEMENT ---
+    # Movement
     for i in range(len(tunnel_rings)):
         tunnel_rings[i] += current_speed * 4
         if tunnel_rings[i] > 100: tunnel_rings[i] = -2000
@@ -423,15 +477,26 @@ def game_logic():
             s[0] = random.randint(-600, 600)
             s[1] = random.randint(-400, 400)
 
-    # --- BOSS LOGIC ---
+    # Boss Logic
     if boss["active"]:
         boss["z"] += current_speed * 2.5
         
-        # Boss follows player
-        if boss["x"] < ship_x - 10: boss["x"] += 2 + (level * 0.2)
-        if boss["x"] > ship_x + 10: boss["x"] -= 2 + (level * 0.2)
+        target_x = ship_x
+        move_speed = 2 + (level * 0.2)
         
-        # Boss Collision
+        if level == 3: 
+            target_x += random.randint(-50, 50)
+        
+        if boss["x"] < target_x - 10: boss["x"] += move_speed
+        if boss["x"] > target_x + 10: boss["x"] -= move_speed
+        
+        shoot_chance = 60 - (level * 5) 
+        if random.randint(0, int(shoot_chance)) == 0:
+            enemy_bullets.append([boss["x"], boss["y"], boss["z"]])
+            if level == 5: 
+                enemy_bullets.append([boss["x"]-30, boss["y"], boss["z"]])
+                enemy_bullets.append([boss["x"]+30, boss["y"], boss["z"]])
+
         if abs(boss["z"] - ship_z) < 80: 
             if abs(boss["x"] - ship_x) < 80 and abs(boss["y"] - ship_y) < 80:
                 if not shield_active:
@@ -440,18 +505,18 @@ def game_logic():
                     spawn_explosion(ship_x, ship_y, ship_z, (1, 0, 0), 20)
                 else:
                     score += 50 
-                
                 boss["z"] = -2500 
+        
         if boss["z"] > 100: boss["z"] = -2500
             
     else:
         spawn_enemies()
         for a in asteroids:
             a[2] += current_speed * 3
-            if abs(a[2] - ship_z) < 30:
-                if abs(a[0] - ship_x) < 35 and abs(a[1] - ship_y) < 35:
+            if abs(a[2] - ship_z) < 100: 
+                if abs(a[0] - ship_x) < 50 and abs(a[1] - ship_y) < 50:
                     if not shield_active:
-                        player_hp -= 10
+                        player_hp -= 5 
                         shake_amount = 10.0
                         spawn_explosion(a[0], a[1], a[2], (0.5, 0.5, 0.5))
                     a[:] = respawn_obj("asteroid")
@@ -460,27 +525,25 @@ def game_logic():
         for m in monsters:
             m[2] += current_speed * 3.5 
             m[0] += math.sin(time_tick * 3 + m[4]) * 5.0
-            if abs(m[2] - ship_z) < 25:
-                if abs(m[0] - ship_x) < 30 and abs(m[1] - ship_y) < 30:
+            if abs(m[2] - ship_z) < 100: 
+                if abs(m[0] - ship_x) < 50 and abs(m[1] - ship_y) < 50:
                     if not shield_active:
-                        player_hp -= 15
+                        player_hp -= 10 
                         shake_amount = 10.0
                         spawn_explosion(m[0], m[1], m[2], (0, 1, 0))
                     m[:] = respawn_obj("monster")
             if m[2] > 50: m[:] = respawn_obj("monster")
             
-    # Fuel Pickup
     for f in powerups:
         f[2] += current_speed * 3
-        if abs(f[2] - ship_z) < 25:
-            if abs(f[0] - ship_x) < 30 and abs(f[1] - ship_y) < 30:
+        if abs(f[2] - ship_z) < 80:
+            if abs(f[0] - ship_x) < 50 and abs(f[1] - ship_y) < 50:
                 fuel = min(100, fuel + 25)
                 f[:] = respawn_obj("fuel")
         if f[2] > 50: f[:] = respawn_obj("fuel")
 
     if player_hp <= 0: game_state = "game_over"
 
-    # Bullets
     for b in bullets: b[2] -= 15
     for b in bullets[:]:
         if b[2] < -2000: 
@@ -495,20 +558,22 @@ def game_logic():
                 hit = True
                 if boss["hp"] <= 0:
                     boss["active"] = False
-                    shake_amount = 50.0 
+                    shake_amount = 10.0 
                     spawn_explosion(boss["x"], boss["y"], boss["z"], (1, 1, 1), 50)
+                    enemy_bullets.clear() 
                     
-                    # LEVEL UP LOGIC
                     if level < max_levels:
                         level += 1
-                        player_hp = 100 # Full heal
+                        player_hp = 100 
                         fuel = 100
                         speed += 0.5
+                        game_state = "level_transition" 
+                        transition_timer = 0
                     else:
                         game_state = "victory"
         else:
             for a in asteroids:
-                if abs(b[2] - a[2]) < 40 and abs(b[0] - a[0]) < 40 and abs(b[1] - a[1]) < 40:
+                if abs(b[2] - a[2]) < 50 and abs(b[0] - a[0]) < 50 and abs(b[1] - a[1]) < 50:
                     spawn_explosion(a[0], a[1], a[2], (0.5, 0.5, 0.5)) 
                     a[:] = respawn_obj("asteroid")
                     score += 10
@@ -516,7 +581,7 @@ def game_logic():
                     break
             if not hit:
                 for m in monsters:
-                    if abs(b[2] - m[2]) < 30 and abs(b[0] - m[0]) < 30:
+                    if abs(b[2] - m[2]) < 40 and abs(b[0] - m[0]) < 40:
                         spawn_explosion(m[0], m[1], m[2], (0.2, 1.0, 0.2)) 
                         m[:] = respawn_obj("monster")
                         score += 50
@@ -525,6 +590,20 @@ def game_logic():
         
         if hit and b in bullets: bullets.remove(b)
 
+    for eb in enemy_bullets:
+        eb[2] += 10 
+        if abs(eb[2] - ship_z) < 20:
+            if abs(eb[0] - ship_x) < 25 and abs(eb[1] - ship_y) < 25:
+                if not shield_active:
+                    player_hp -= 15
+                    shake_amount = 15.0
+                    spawn_explosion(eb[0], eb[1], eb[2], (1, 0, 0))
+                enemy_bullets.remove(eb)
+                continue
+    
+    for eb in enemy_bullets[:]:
+        if eb[2] > 100: enemy_bullets.remove(eb)
+
     for p in particles[:]:
         p[0] += p[3]
         p[1] += p[4]
@@ -532,9 +611,8 @@ def game_logic():
         p[6] -= 0.04
         if p[6] <= 0: particles.remove(p)
 
-# ==========================================
+
 # Inputs & Main
-# ==========================================
 def specialKeyListener(key, x, y):
     if key == GLUT_KEY_LEFT: key_state["left"] = True
     if key == GLUT_KEY_RIGHT: key_state["right"] = True
@@ -548,16 +626,28 @@ def specialKeyUpListener(key, x, y):
     if key == GLUT_KEY_DOWN: key_state["down"] = False
 
 def keyboardListener(key, x, y):
-    global bullets, game_state, shield_active
+    global bullets, game_state, shield_active, ship_x, ship_y, ship_z, ship_tilt
+    
+    if key == b' ' and game_state == "start":
+        game_state = "playing"
+        return
     
     if key == b'w': key_state["w"] = True
     if key == b's': key_state["s"] = True
 
-    if key == b'r' and (game_state == "game_over" or game_state == "victory"): 
+    if (key == b'r' or key == b'R') and (game_state == "game_over" or game_state == "victory"): 
         init_data()
     if key == b' ' and game_state == "playing":
-        bullets.append([ship_x - 15, ship_y, ship_z])
-        bullets.append([ship_x + 15, ship_y, ship_z])
+        rad = math.radians(ship_tilt)
+        offset_x = 15 * math.cos(rad)
+        offset_y = -15 * math.sin(rad)
+        gun_z = ship_z - 20
+        
+        bullets.append([ship_x - offset_x, ship_y - offset_y, gun_z]) 
+        bullets.append([ship_x + offset_x, ship_y + offset_y, gun_z])
+        
+        spawn_explosion(ship_x - offset_x, ship_y - offset_y, gun_z, (1, 1, 0.5), 3)
+        spawn_explosion(ship_x + offset_x, ship_y + offset_y, gun_z, (1, 1, 0.5), 3)
     
     if key == b'x': shield_active = True
         
@@ -571,31 +661,34 @@ def update_input():
     global ship_x, ship_y, ship_z, ship_tilt
     if game_state != "playing": return
 
-    if key_state["left"] and ship_x > -280:
+    if key_state["left"] and ship_x > -160: 
         ship_x -= ship_speed_lat
-        ship_tilt = max(ship_tilt - 3, -35)
-    elif key_state["right"] and ship_x < 280:
+        ship_tilt = min(ship_tilt + 3, 35) 
+    elif key_state["right"] and ship_x < 160:
         ship_x += ship_speed_lat
-        ship_tilt = min(ship_tilt + 3, 35)
+        ship_tilt = max(ship_tilt - 3, -35)
     else:
         if ship_tilt > 0: ship_tilt -= 3
         if ship_tilt < 0: ship_tilt += 3
 
-    if key_state["up"] and ship_y < 200: ship_y += ship_speed_lat
-    if key_state["down"] and ship_y > -200: ship_y -= ship_speed_lat
+    if key_state["up"] and ship_y < 120: ship_y += ship_speed_lat
+    if key_state["down"] and ship_y > -120: ship_y -= ship_speed_lat
 
     if key_state["w"] and ship_z > -200: ship_z -= ship_speed_z
     if key_state["s"] and ship_z < -20: ship_z += ship_speed_z
 
+def mouseListener(button, state, x, y):
+    pass
+
 def display():
-    glClear(GL_COLOR_BUFFER_BIT)
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
     glLoadIdentity()
     
     shake_x = random.uniform(-shake_amount, shake_amount)
     shake_y = random.uniform(-shake_amount, shake_amount)
     gluLookAt(0 + shake_x, 0 + shake_y, 300, 0, 0, -100, 0, 1, 0)
     
-    if game_state == "playing":
+    if game_state == "playing" or game_state == "level_transition" or game_state == "start":
         draw_scene()
         draw_ship()
     
@@ -609,9 +702,12 @@ def animate():
 
 def main():
     glutInit()
-    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB)
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB | GLUT_DEPTH) 
     glutInitWindowSize(width, height)
-    glutCreateWindow(b"StarWay: 5-Level Campaign")
+    glutInitWindowPosition(100, 100) 
+    glutCreateWindow(b"StarWay Survivor")
+    
+    glEnable(GL_DEPTH_TEST) 
     
     glMatrixMode(GL_PROJECTION)
     glLoadIdentity()
@@ -619,12 +715,15 @@ def main():
     glMatrixMode(GL_MODELVIEW)
     
     init_data()
+    
     glutDisplayFunc(display)
     glutIdleFunc(animate)
     glutSpecialFunc(specialKeyListener)
     glutSpecialUpFunc(specialKeyUpListener)
     glutKeyboardFunc(keyboardListener)
     glutKeyboardUpFunc(keyboardUpListener) 
+    glutMouseFunc(mouseListener)
+    
     glutMainLoop()
 
 if __name__ == "__main__":
