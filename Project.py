@@ -19,13 +19,12 @@ speed = 2.0
 time_tick = 0.0
 transition_timer = 0 
 
-# "Game Feel"
-shake_amount = 0.0  
+
+shake_amount = 0.0  #shake variable
 shield_active = False
 
 # Camera
-fovY = 60
-
+fovY = 70
 # Ship State
 ship_x = 0
 ship_y = 0
@@ -41,7 +40,7 @@ boss_names = [
     "Magma Cube Cluster", 
     "Toxic Spiker", 
     "Void Twins", 
-    "Golden Divinity"
+    "The Golden Sanctum"
 ]
 
 # Lists
@@ -75,11 +74,16 @@ def draw_box(size_x, size_y, size_z):
     glPopMatrix()
 
 def get_level_theme(lvl):
-    if lvl == 1: return (0.3, 0.0, 0.6) # Purple (Nebula)
-    if lvl == 2: return (0.6, 0.1, 0.0) # Red (Magma)
-    if lvl == 3: return (0.0, 0.5, 0.1) # Green (Toxic)
-    if lvl == 4: return (0.1, 0.1, 0.3) # Dark Blue (Void)
-    if lvl == 5: return (0.8, 0.6, 0.0) # Gold (Divine)
+    if lvl == 1: 
+        return (0.3, 0.0, 0.6) # Purple (Nebula)
+    if lvl == 2: 
+        return (0.6, 0.1, 0.0) # Red (Magma)
+    if lvl == 3: 
+        return (0.0, 0.5, 0.1) # Green (Toxic)
+    if lvl == 4: 
+        return (0.1, 0.1, 0.3) # Dark Blue (Void)
+    if lvl == 5: 
+        return (0.8, 0.6, 0.0) # Gold (Divine)
     return (0.5, 0.5, 0.5)
 
 
@@ -114,7 +118,8 @@ def init_data():
     powerups.clear()
     
     # Reset Input
-    for k in key_state: key_state[k] = False
+    for k in key_state: 
+        key_state[k] = False
     
     for i in range(60):
         stars.append([random.randint(-600, 600), random.randint(-400, 400), random.randint(-1000, 0)])
@@ -127,8 +132,9 @@ def init_data():
 
     spawn_enemies()
 
-def spawn_enemies():
-    if boss["active"]: return
+def spawn_enemies(): #spawn logic
+    if boss["active"]: 
+        return
 
     target_asteroids = 4 + level
     target_monsters = 2 + level
@@ -139,12 +145,15 @@ def spawn_enemies():
     while len(monsters) < target_monsters:
         monsters.append(respawn_obj("monster", -1200 - (len(monsters) * 400)))
 
-def respawn_obj(type, z_start=None):
+def respawn_obj(type, z_start=None): #creating obj
     x = random.randint(-160, 160) 
     y = random.randint(-120, 120)
-    z = -2500 if z_start is None else z_start
+    if z_start is None:
+        z = -2500       
+    else:
+        z = z_start
     
-    if type == "asteroid":
+    if type == "asteroid": #(x,y,z, size, rotate, speed)
         return [x, y, z, random.randint(25, 40), random.randint(1, 5), random.randint(1, 5)]
     elif type == "monster":
         return [x, y, z, 20, random.uniform(0, 3.14)]
@@ -355,12 +364,14 @@ def draw_ship():
 def draw_scene():
     theme = get_level_theme(level)
     
+   
     glPointSize(2)
     glBegin(GL_POINTS)
     glColor3f(0.9, 0.9, 0.9)
     for s in stars:
         glVertex3f(s[0], s[1], s[2])
     glEnd()
+    
     
     glColor3f(theme[0], theme[1], theme[2]) 
     glBegin(GL_POINTS)
@@ -370,6 +381,7 @@ def draw_scene():
             rad = math.radians(i)
             glVertex3f(math.cos(rad) * radius, math.sin(rad) * radius, z)
     glEnd()
+    
     
     if not boss["active"]:
         for a in asteroids:
@@ -388,6 +400,7 @@ def draw_scene():
     else:
         draw_boss_model()
         
+    
     for f in powerups:
         glPushMatrix()
         glTranslatef(f[0], f[1], f[2])
@@ -396,14 +409,17 @@ def draw_scene():
         draw_sphere(f[3], 1, 1, 0) 
         glPopMatrix()
 
+    
     glColor3f(0, 1, 1) 
     for b in bullets:
         glPushMatrix()
-        glTranslatef(b[0], b[1], b[2])
+       
+        glTranslatef(b[0], b[1], b[2]) 
         glScalef(1, 1, 8) 
         glutSolidCube(2)
         glPopMatrix()
 
+    
     glColor3f(1, 0, 0)
     for eb in enemy_bullets:
         glPushMatrix()
@@ -411,6 +427,7 @@ def draw_scene():
         glutSolidCube(10)
         glPopMatrix()
 
+    
     glPointSize(4)
     glBegin(GL_POINTS)
     for p in particles:
@@ -419,7 +436,6 @@ def draw_scene():
     glEnd()
     
     draw_hud()
-
 
 # Logic
 
@@ -625,6 +641,10 @@ def specialKeyUpListener(key, x, y):
     if key == GLUT_KEY_UP: key_state["up"] = False
     if key == GLUT_KEY_DOWN: key_state["down"] = False
 
+
+
+
+
 def keyboardListener(key, x, y):
     global bullets, game_state, shield_active, ship_x, ship_y, ship_z, ship_tilt
     
@@ -639,12 +659,13 @@ def keyboardListener(key, x, y):
         init_data()
     if key == b' ' and game_state == "playing":
         rad = math.radians(ship_tilt)
-        offset_x = 15 * math.cos(rad)
-        offset_y = -15 * math.sin(rad)
         gun_z = ship_z - 20
+        offset_x = 15 * math.cos(rad)
+        offset_y = 15 * math.sin(rad)
         
-        bullets.append([ship_x - offset_x, ship_y - offset_y, gun_z]) 
-        bullets.append([ship_x + offset_x, ship_y + offset_y, gun_z])
+        
+        bullets.append([ship_x - offset_x, ship_y - offset_y, ship_z - 10]) 
+        bullets.append([ship_x + offset_x, ship_y + offset_y, ship_z - 20])
         
         spawn_explosion(ship_x - offset_x, ship_y - offset_y, gun_z, (1, 1, 0.5), 3)
         spawn_explosion(ship_x + offset_x, ship_y + offset_y, gun_z, (1, 1, 0.5), 3)
